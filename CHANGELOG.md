@@ -9,6 +9,13 @@ Standardise files with files in sous-chefs/repo-management
 
 * Update chef-ruby-lvm-attrib gem to 0.5.0
 
+## [7.0.1](https://github.com/sous-chefs/lvm/compare/v7.0.0...v7.0.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **ci:** refresh VirtualBox key URL and Debian guest trust for Cinc ([1902bbd](https://github.com/sous-chefs/lvm/commit/1902bbd5f0ef2fa03e18769540a50492a62f9fcc))
+
 ## [7.0.0](https://github.com/sous-chefs/lvm/compare/v6.2.8...v7.0.0) (2026-06-17)
 
 
