@@ -66,7 +66,7 @@ jobs:
       - name: Setup Virtualbox
         run: |
           echo "deb [signed-by=/usr/share/keyrings/oracle-virtualbox-2016.gpg] https://download.virtualbox.org/virtualbox/debian $(lsb_release -cs) contrib" | sudo tee /etc/apt/sources.list.d/virtualbox.list
-          wget -O- https://www.virtualbox.org/download/oracle_vbox_2016.asc | sudo gpg --yes --output /usr/share/keyrings/oracle-virtualbox-2016.gpg --dearmor
+          wget -O- https://download.virtualbox.org/virtualbox/debian/oracle_vbox_2016.asc | sudo gpg --yes --output /usr/share/keyrings/oracle-virtualbox-2016.gpg --dearmor
           sudo apt-get update
           # updated vbox install to 7.2. New releases of bento boxes are now starting to default to EFI versions and vbox 7.1 added support for nvram settings.
           # GHA ubuntu 24.04 doesn't have vbox 7.1+ in it's default repo just 7.0.x and thus requires a specific version to be specified to use vbox repos
@@ -78,12 +78,14 @@ jobs:
           vboxmanage --version
       - name: Install Chef Workstation
         uses: sous-chefs/.github/.github/actions/install-workstation@main
+      - name: Use the runner's Cinc root CA on older Vagrant boxes
+        if: matrix.os == 'debian-12'
+        run: echo 'KITCHEN_LOCAL_YAML=.github/kitchen-cinc.yml' >> "$GITHUB_ENV"
       - name: test-kitchen
         uses: actionshub/test-kitchen@3.0.0
         env:
           CHEF_LICENSE: accept-no-persist
           CHEF_PRODUCT_NAME: cinc
-          KITCHEN_LOCAL_YAML: kitchen.yml
         with:
           suite: ${{ matrix.suite }}
           os: ${{ matrix.os }}

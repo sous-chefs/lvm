@@ -1,0 +1,10 @@
+---
+# Older boxes lack the SSL.com root used by packages.cinc.sh. Copy only that
+# certificate from the CI runner's trust store before Kitchen installs Cinc.
+lifecycle:
+  pre_converge:
+    - remote: |
+        set -eu
+        cert=/usr/local/share/ca-certificates/cinc-root.crt
+        echo '<%= [File.binread("/etc/ssl/certs/SSL.com_TLS_RSA_Root_CA_2022.pem")].pack("m0") %>' | base64 -d | sudo tee "$cert" >/dev/null
+        sudo update-ca-certificates
