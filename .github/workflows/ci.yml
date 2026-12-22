@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   lint-unit:
-    uses: sous-chefs/.github/.github/workflows/lint-unit.yml@v9.0.3
+    uses: sous-chefs/.github/.github/workflows/lint-unit.yml@v9.0.4
     permissions:
       actions: write
       checks: write
@@ -77,7 +77,7 @@ jobs:
           vagrant --version
           vboxmanage --version
       - name: Install Chef Workstation
-        uses: sous-chefs/.github/.github/actions/install-workstation@main
+        uses: sous-chefs/.github/.github/actions/install-workstation@v9.0.4
       - name: Use the runner's Cinc root CA on older Vagrant boxes
         if: matrix.os == 'debian-12'
         run: echo 'KITCHEN_LOCAL_YAML=.github/kitchen-cinc.yml' >> "$GITHUB_ENV"
