@@ -33,20 +33,20 @@ property :filesystem_params,
 
 property :mount_point,
           [String, Hash],
+          coerce: proc { |value| value.is_a?(Hash) ? value.transform_keys(&:to_sym) : value },
           callbacks: {
-            ': location is required!' => proc { |value|
-              value.is_a?(String) || (value[:location] && !value[:location].empty?)
-            },
             ': location must be an absolute path!' => proc { |value|
-              case value
-              when String
-                value =~ %r{^/[^\0]*}
-              when Hash
-                value[:location] =~ %r{^/[^\0]*}
-              end
+              location = value.is_a?(Hash) ? value[:location] : value
+              location.is_a?(String) && location.match?(%r{\A/[^\0\r\n]*\z})
+            },
+            ': mode must be octal' => proc { |value|
+              !value.is_a?(Hash) || !value.key?(:mode) || /\A0[0-7]{3}\z/.match?(value[:mode].to_s)
+            },
+            ': mount_now and persist must be booleans' => proc { |value|
+              !value.is_a?(Hash) || %i(mount_now persist).all? { |key| [true, false].include?(value.fetch(key, true)) }
             },
           },
-          description: 'Mount point for the logical volume (String or Hash with :location, :options, :dump, :pass)'
+          description: 'Mount point for the logical volume (String or Hash with :location, :options, :dump, :pass, :mode, :persist, :mount_now)'
 
 property :ignore_skipped_cluster,
           [true, false],

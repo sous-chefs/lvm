@@ -32,17 +32,24 @@ Manages LVM logical volumes.
 | `readahead`              | Integer, String | `nil`         | Read-ahead sector count (2–120, `'auto'`, or `'none'`)                                                                                   |
 | `take_up_free_space`     | `true`, `false` | `nil`         | Whether the LV should take up the remainder of free space on the VG (only valid for `:resize` action)                                    |
 | `wipe_signatures`        | `true`, `false` | `false`       | Whether to automatically wipe any preexisting signatures when creating the volume                                                        |
-| `remove_mount_point`     | `true`, `false` | `nil`         | Whether to remove the mount directory when the `:remove` action is run                                                                   |
+| `remove_mount_point`     | `true`, `false` | `nil`         | Whether to remove the empty, unmounted directory when the `:remove` action is run                                                        |
 | `ignore_skipped_cluster` | `true`, `false` | `false`       | Whether to ignore skipped cluster VGs during LVM commands                                                                                |
 
 ### mount_point
 
-If using a Hash, it _must_ contain the following keys:
+Use an absolute path or a Hash with string or symbol keys. Only `location` is required.
 
 - `location` - (required) the directory to mount the volume on
 - `options` - the mount options for the volume
 - `dump` - the dump field for the fstab entry
 - `pass` - the pass field for the fstab entry
+- `mode` - directory permissions as a four-digit octal string, default `'0755'`
+- `persist` - manage the fstab entry, default `true`
+- `mount_now` - manage the live mount, default `true`
+
+For example, `mount_point location: '/srv/cache', mode: '0750', mount_now: false` prepares a directory and boot entry without mounting it. Setting either switch to false leaves that state unmanaged.
+
+On resize, use an extent count or a size with K, M, G, T, P or E units. Byte requests round up to whole extents. Use `filesystem 'raw'` without a mount point to skip formatting and filesystem growth.
 
 ## Examples
 

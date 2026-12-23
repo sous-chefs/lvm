@@ -4,6 +4,7 @@ name 'lvm'
 
 run_list 'test::default'
 
+named_run_list :planning, 'test::planning'
 named_run_list :create, 'test::create'
 named_run_list :remove, 'test::remove'
 named_run_list :create_thin, 'test::create_thin'

@@ -32,6 +32,8 @@ Shortcut DSL method for declaring nested `lvm_logical_volume` resources within a
 
 Nested `lvm_thin_pool` resources should be declared using `lvm_thin_pool` directly or via the `logical_volume` DSL inside `lvm_volume_group`. Thin pools declared as nested `lvm_thin_pool` resources inside the volume group will be processed automatically.
 
+Repeated physical volume paths are used once, in first-seen order.
+
 ## Examples
 
 ```ruby
