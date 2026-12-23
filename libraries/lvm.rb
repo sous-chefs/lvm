@@ -23,7 +23,7 @@ module LVMCookbook
     full_cmd = "#{cmd} --reportformat json --units b --nosuffix #{additional_args}".strip
     result = shell_out!(full_cmd, returns: [0, 5])
     data = JSON.parse(result.stdout)
-    data.dig('report', 0, report_key) || []
+    data.fetch('report', []).flat_map { |section| section.fetch(report_key, []) }
   rescue JSON::ParserError => e
     Chef::Log.warn("Failed to parse LVM JSON output for '#{cmd}': #{e.message}")
     []
@@ -54,7 +54,7 @@ module LVMCookbook
   # @return [Hash, nil] LV info hash or nil if not found
   def find_lv(lv_name, vg_name)
     lvs = lvm_report("lvs -a -o lv_name,vg_name,lv_attr,lv_size,pool_lv,metadata_lv #{vg_name}", 'lv')
-    lvs.find { |lv| lv['lv_name'] == lv_name }
+    lvs.find { |lv| lv['vg_name'] == vg_name && lv['lv_name'] == lv_name }
   end
 
   # List all logical volumes in a volume group.
@@ -62,7 +62,8 @@ module LVMCookbook
   # @param vg_name [String] volume group name
   # @return [Array<Hash>] array of LV info hashes
   def list_lvs(vg_name)
-    lvm_report("lvs -a -o lv_name,vg_name,lv_attr,lv_size,pool_lv,metadata_lv,lv_metadata_size #{vg_name}", 'lv')
+    lvs = lvm_report("lvs -a -o lv_name,vg_name,lv_attr,lv_size,pool_lv,metadata_lv,lv_metadata_size #{vg_name}", 'lv')
+    lvs.select { |lv| lv['vg_name'] == vg_name }
   end
 
   # Get volume group extent information needed for size calculations.
@@ -73,11 +74,28 @@ module LVMCookbook
     vg = find_vg(vg_name)
     raise "Volume group '#{vg_name}' does not exist" if vg.nil?
 
-    {
-      extent_size: vg['vg_extent_size'].to_i,
-      extent_count: vg['vg_extent_count'].to_i,
-      free_count: vg['vg_free_count'].to_i,
-    }
+    size, count, free = vg.values_at('vg_extent_size', 'vg_extent_count', 'vg_free_count').map { |value| Integer(value.to_s, 10, exception: false) }
+    unless size&.positive? && count&.positive? && free&.between?(0, count)
+      raise ArgumentError, "Invalid extent information for #{vg_name}"
+    end
+
+    { extent_size: size, extent_count: count, free_count: free }
+  end
+
+  # Round byte requests up to the next complete extent, as lvcreate does.
+  def requested_extents(size, extent_size)
+    return size.to_i if /\A\d+\z/.match?(size)
+
+    match = /\A(\d+)([kmgtpe])\z/i.match(size)
+    raise ArgumentError, "Invalid size specification #{size}" unless match
+
+    bytes = match[1].to_i * (1024**('kmgtpe'.index(match[2].downcase) + 1))
+    (bytes + extent_size - 1) / extent_size
+  end
+
+  # Percentages cannot exceed the requested share. Round down once.
+  def extent_share(percent, extents)
+    percent.to_i * extents / 100
   end
 
   # List physical volumes that belong to a given volume group.
@@ -106,7 +124,7 @@ module LVMCookbook
   # @param mount_point [String, Hash] mount point property value
   # @return [Hash] normalized mount point options
   def normalized_mount_spec(mount_point)
-    mount_spec = mount_point.is_a?(String) ? { location: mount_point } : mount_point.dup
+    mount_spec = mount_point.is_a?(String) ? { location: mount_point } : mount_point.transform_keys(&:to_sym)
     mount_spec[:options] ||= 'defaults'
     mount_spec[:dump] = 0 unless mount_spec.key?(:dump)
     mount_spec[:pass] = 2 unless mount_spec.key?(:pass)
@@ -130,6 +148,12 @@ module LVMCookbook
   def device_formatted?(device_name, fs_type)
     Chef::Log.debug("Checking to see if #{device_name} is formatted...")
     blkid = shell_out("blkid #{device_name}")
-    blkid.exitstatus == 0 && blkid.stdout.strip.include?(fs_type.strip)
+    return false if blkid.exitstatus == 2 && blkid.stdout.strip.empty?
+
+    actual = blkid.stdout[/(?:\A|\s)TYPE="([^"]+)"/, 1]
+    raise "Unable to probe filesystem on #{device_name}" unless blkid.exitstatus == 0 && actual
+    raise "Refusing to replace #{actual} on #{device_name} with #{fs_type}" unless actual == fs_type.strip
+
+    true
   end
 end

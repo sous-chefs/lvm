@@ -84,7 +84,7 @@ action :create do
   end
 
   # If file system is specified, format the logical volume
-  if fs_type.nil?
+  if fs_type.nil? || fs_type.casecmp?('raw')
     Chef::Log.info 'File system type is not set. Not formatting...'
   elsif device_formatted?(device_name, fs_type)
     Chef::Log.info "Volume '#{device_name}' is already formatted. Not formatting..."
@@ -99,7 +99,7 @@ action :create do
 
     # Create the mount point
     dir_resource = directory mount_spec[:location] do
-      mode '755'
+      mode mount_spec.fetch(:mode, '0755').to_s
       owner 'root'
       group 'root'
       recursive true
@@ -118,9 +118,14 @@ action :create do
       fstype fs_type
       action :nothing
     end
-    mount_resource.run_action(:mount)
-    mount_resource.run_action(:enable)
-    updates << mount_resource.updated?
+    if mount_spec.fetch(:mount_now, true)
+      mount_resource.run_action(:mount)
+      updates << mount_resource.updated?
+    end
+    if mount_spec.fetch(:persist, true)
+      mount_resource.run_action(:enable)
+      updates << mount_resource.updated?
+    end
   end
   new_resource.updated_by_last_action(updates.any?)
 end
@@ -143,47 +148,20 @@ action :resize do
   lv_size = new_resource.size
   lv_size = '100%FREE' if new_resource.respond_to?(:take_up_free_space) && new_resource.take_up_free_space
 
-  # figure out how we should calculate extents
-  resize_type = case lv_size
-                when /^\d+[kKmMgGtT]$/
-                  'byte'
-                when /^(\d{1,2}|100)%(FREE|VG|PVS)$/
-                  'percent'
-                when /^(\d+)$/
-                  'extent'
-                end
-
-  # calculate extents based off of an explicit size
-  if resize_type == 'byte' || resize_type == 'extent'
-    lv_size_req = case lv_size
-                  when /^(\d+)(k|K)$/
-                    (Regexp.last_match[1].to_i * 1024) / pe_size
-                  when /^(\d+)(m|M)$/
-                    (Regexp.last_match[1].to_i * 1_048_576) / pe_size
-                  when /^(\d+)(g|G)$/
-                    (Regexp.last_match[1].to_i * 1_073_741_824) / pe_size
-                  when /^(\d+)(t|T)$/
-                    (Regexp.last_match[1].to_i * 1_099_511_627_776) / pe_size
-                  when /^(\d+)$/
-                    Regexp.last_match[1].to_i
-                  else
-                    raise("Invalid size #{lv_size} for lvm resize")
-                  end
-  # calculate the number of extents needed differently if specifying a percentage
-  elsif resize_type == 'percent'
+  if /\A(\d{1,2}|100)%(FREE|VG|PVS)\z/.match?(lv_size)
     percent, type = lv_size.scan(/(\d{1,2}|100)%(FREE|VG|PVS)/).first
 
     lv_size_req = case type
                   when 'VG'
-                    ((percent.to_f / 100) * pe_count).to_i
+                    extent_share(percent, pe_count)
                   when 'FREE'
                     raise('Cannot percentage based off free space') unless new_resource.take_up_free_space
-                    (((percent.to_f / 100) * pe_free) + lv_size_cur).to_i
+                    lv_size_cur + extent_share(percent, pe_free)
                   else
                     raise("Invalid type #{type} for resize. You can only resize using an explicit size, percentage of VG or by setting take_up_free_space to true")
                   end
   else
-    raise("Invalid size specification #{lv_size}")
+    lv_size_req = requested_extents(lv_size, pe_size)
   end
 
   raise("Error trying to extend logical volume #{name} beyond the capacity of volume group #{group}") if !thin_volume? && (lv_size_req - lv_size_cur) > pe_free
@@ -224,14 +202,19 @@ action :remove do
       device device_name
       action :nothing
     end
-    mount_resource.run_action(:umount)
-    mount_resource.run_action(:disable)
-    updates << mount_resource.updated?
+    if mount_spec.fetch(:mount_now, true)
+      mount_resource.run_action(:umount)
+      updates << mount_resource.updated?
+    end
+    if mount_spec.fetch(:persist, true)
+      mount_resource.run_action(:disable)
+      updates << mount_resource.updated?
+    end
 
     # If specified, remove the mount point
     if new_resource.remove_mount_point
       dir_resource = directory mount_spec[:location] do
-        recursive true
+        only_if { Dir.exist?(mount_spec[:location]) && Dir.empty?(mount_spec[:location]) }
         action :nothing
         not_if { Pathname.new(mount_spec[:location]).mountpoint? }
       end
@@ -245,10 +228,10 @@ action :remove do
   if lv
     command = remove_command
     lvm_raw(command)
+    updates << true
   else
     Chef::Log.info "Logical volume '#{name}' does not exist. Not removing..."
   end
-  updates << true
   new_resource.updated_by_last_action(updates.any?)
 end
 
@@ -273,7 +256,7 @@ action_class do
   def create_command
     size =
       case new_resource.size
-      when /\d+[kKmMgGtT]/
+      when /\d+[kKmMgGtTpPeE]/
         "--size #{new_resource.size}"
       when /(\d{1,2}|100)%(FREE|VG|PVS)/
         "--extents #{new_resource.size}"

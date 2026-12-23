@@ -13,7 +13,7 @@ property :vg_name,
 property :physical_volumes,
           [String, Array],
           required: true,
-          coerce: proc { |val| Array(val) },
+          coerce: proc { |val| Array(val).uniq },
           description: 'Physical volume(s) to use for the volume group'
 
 property :physical_extent_size,

@@ -8,6 +8,8 @@
 
 Resource-driven cookbook for managing LVM physical volumes, volume groups, and logical volumes using LVM2 built-in JSON reporting.
 
+When resizing, byte sizes round up to whole extents. Set `filesystem 'raw'` to skip filesystem creation and growth. For filesystem-backed volumes the cookbook checks the existing type before formatting and stops on conflicts. See the [mount options](documentation/lvm_logical_volume.md#mount_point) for independent control over live mounts and fstab.
+
 ## Maintainers
 
 This cookbook is maintained by the Sous Chefs. The Sous Chefs are a community of Chef cookbook maintainers working together to maintain important cookbooks. If you'd like to know more please visit [sous-chefs.org](https://sous-chefs.org/) or come chat with us on the Chef Community Slack in [#sous-chefs](https://chefcommunity.slack.com/messages/C2V7B88SF).

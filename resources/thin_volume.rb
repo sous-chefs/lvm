@@ -10,7 +10,7 @@ use '_partial/_base_logical_volume'
 property :size,
           String,
           required: true,
-          regex: /^(\d+[kKmMgGtT]|\d+)$/,
+          regex: /^(\d+[kKmMgGtTpPeE]|\d+)$/,
           description: 'Size of the thin volume'
 
 property :pool,
@@ -47,7 +47,7 @@ action :create do
   end
 
   # If file system is specified, format the logical volume
-  if fs_type.nil?
+  if fs_type.nil? || fs_type.casecmp?('raw')
     Chef::Log.info 'File system type is not set. Not formatting...'
   elsif device_formatted?(device_name, fs_type)
     Chef::Log.info "Volume '#{device_name}' is already formatted. Not formatting..."
@@ -61,7 +61,7 @@ action :create do
     mount_spec = normalized_mount_spec(new_resource.mount_point)
 
     dir_resource = directory mount_spec[:location] do
-      mode '755'
+      mode mount_spec.fetch(:mode, '0755').to_s
       owner 'root'
       group 'root'
       recursive true
@@ -79,9 +79,14 @@ action :create do
       fstype fs_type
       action :nothing
     end
-    mount_resource.run_action(:mount)
-    mount_resource.run_action(:enable)
-    updates << mount_resource.updated?
+    if mount_spec.fetch(:mount_now, true)
+      mount_resource.run_action(:mount)
+      updates << mount_resource.updated?
+    end
+    if mount_spec.fetch(:persist, true)
+      mount_resource.run_action(:enable)
+      updates << mount_resource.updated?
+    end
   end
   new_resource.updated_by_last_action(updates.any?)
 end
@@ -98,22 +103,7 @@ action :resize do
 
   lv_size_cur = lv['lv_size'].to_i / pe_size
 
-  lv_size = new_resource.size
-
-  lv_size_req = case lv_size
-                when /^(\d+)(k|K)$/
-                  (Regexp.last_match[1].to_i * 1024) / pe_size
-                when /^(\d+)(m|M)$/
-                  (Regexp.last_match[1].to_i * 1_048_576) / pe_size
-                when /^(\d+)(g|G)$/
-                  (Regexp.last_match[1].to_i * 1_073_741_824) / pe_size
-                when /^(\d+)(t|T)$/
-                  (Regexp.last_match[1].to_i * 1_099_511_627_776) / pe_size
-                when /^(\d+)$/
-                  Regexp.last_match[1].to_i
-                else
-                  raise("Invalid size #{lv_size} for lvm resize")
-                end
+  lv_size_req = requested_extents(new_resource.size, pe_size)
 
   # don't resize if the current size is greater than or equal to the target size
   if lv_size_cur >= lv_size_req
@@ -157,6 +147,7 @@ action_class do
     group = new_resource.group
     device_name = "/dev/mapper/#{to_dm_name(group)}-#{to_dm_name(name)}"
 
-    "lvextend -l #{lv_size_req} --resizefs #{device_name}"
+    resize_fs = new_resource.filesystem&.casecmp?('raw') ? '' : '--resizefs'
+    "lvextend -l #{lv_size_req} #{resize_fs} #{device_name}"
   end
 end
