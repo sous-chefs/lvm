@@ -9,6 +9,13 @@ Standardise files with files in sous-chefs/repo-management
 
 * Update chef-ruby-lvm-attrib gem to 0.5.0
 
+## [7.0.2](https://github.com/sous-chefs/lvm/compare/v7.0.1...v7.0.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* calculate LVM capacity precisely and guard filesystem and mount changes ([#315](https://github.com/sous-chefs/lvm/issues/315)) ([af78542](https://github.com/sous-chefs/lvm/commit/af78542c312d370a494ce02eb8278ee1059695a3))
+
 ## [7.0.1](https://github.com/sous-chefs/lvm/compare/v7.0.0...v7.0.1) (2026-12-21)
 
 
