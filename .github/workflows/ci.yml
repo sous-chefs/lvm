@@ -20,8 +20,66 @@ jobs:
       statuses: write
       issues: write
 
+  integration-timeout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+    outputs:
+      minutes: ${{ steps.budget.outputs.minutes }}
+    steps:
+      - name: Calculate VM job timeout from the last five completed CI runs
+        id: budget
+        shell: ruby {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MULTIPLIER: ${{ vars.LVM_CI_TIMEOUT_MULTIPLIER || '2' }}
+          OVERRIDE: ${{ vars.LVM_CI_TIMEOUT_MINUTES }}
+        run: |
+          require 'json'
+          require 'open3'
+          require 'time'
+
+          def history(path, *options)
+            url = "repos/#{ENV.fetch('GITHUB_REPOSITORY')}/actions/#{path}"
+            data, status = Open3.capture2('timeout', '20s', 'gh', 'api', url, *options)
+            raise 'GitHub Actions history unavailable' unless status.success?
+            JSON.parse(data)
+          end
+
+          def mean_seconds
+            runs = history('workflows/ci.yml/runs?status=completed&per_page=5')
+            samples = runs.fetch('workflow_runs').flat_map do |run|
+              history("runs/#{run.fetch('id')}/attempts/1/jobs?per_page=100", '--paginate', '--slurp').flat_map do |page|
+                page.fetch('jobs').filter_map do |job|
+                  next unless job['conclusion'] == 'success' && job['name'].start_with?('integration (')
+                  Time.iso8601(job.fetch('completed_at')) - Time.iso8601(job.fetch('started_at'))
+                end
+              end
+            end
+            raise 'Insufficient VM history' if samples.size < 30
+            mean = samples.sum / samples.size
+            puts "#{samples.size} successful VM jobs, mean #{mean.round(1)} seconds"
+            mean
+          rescue StandardError => e
+            puts "::warning::#{e.class} reading CI history. Using the measured 320-second baseline."
+            320.0
+          end
+
+          if ENV.fetch('OVERRIDE').empty?
+            multiplier = Float(ENV.fetch('MULTIPLIER'))
+            raise 'Expected a positive multiplier' unless multiplier.finite? && multiplier.positive?
+            minutes = (mean_seconds * multiplier / 60).ceil.clamp(1, 360)
+          else
+            minutes = Integer(ENV.fetch('OVERRIDE'), 10)
+            raise 'Expected a timeout of 1 to 360 minutes' unless (1..360).cover?(minutes)
+          end
+          puts "VM job timeout: #{minutes} minutes"
+          File.open(ENV.fetch('GITHUB_OUTPUT'), 'a') { |file| file.puts "minutes=#{minutes}" }
+
   integration:
-    needs: lint-unit
+    needs: [lint-unit, integration-timeout]
+    timeout-minutes: ${{ fromJSON(needs.integration-timeout.outputs.minutes) }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -84,7 +142,6 @@ jobs:
         if: matrix.os == 'debian-12'
         run: echo 'KITCHEN_LOCAL_YAML=.github/kitchen-cinc.yml' >> "$GITHUB_ENV"
       - name: test-kitchen
-        timeout-minutes: 45
         shell: bash
         env:
           CHEF_LICENSE: accept-no-persist
