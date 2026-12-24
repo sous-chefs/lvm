@@ -22,6 +22,8 @@ jobs:
 
   integration:
     needs: lint-unit
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -82,11 +84,21 @@ jobs:
         if: matrix.os == 'debian-12'
         run: echo 'KITCHEN_LOCAL_YAML=.github/kitchen-cinc.yml' >> "$GITHUB_ENV"
       - name: test-kitchen
-        uses: actionshub/test-kitchen@3.0.0
+        shell: bash
         env:
           CHEF_LICENSE: accept-no-persist
           CHEF_PRODUCT_NAME: cinc
           KITCHEN_GLOBAL_YAML: .github/kitchen-vagrant.yml
-        with:
-          suite: ${{ matrix.suite }}
-          os: ${{ matrix.os }}
+          INSTANCE: ${{ matrix.suite }}-${{ matrix.os }}
+        run: |
+          set -eo pipefail
+          log="$RUNNER_TEMP/kitchen-test.log"
+          if kitchen test "$INSTANCE" 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          # Only recreate a guest that failed to boot. Never retry a cookbook or verifier failure.
+          grep -Fq 'Failed to complete #create action' "$log"
+          grep -Fq 'Timed out while waiting for the machine to boot' "$log"
+          echo '::warning::Vagrant guest boot timed out. Retrying once with a fresh VM.'
+          VBoxManage list runningvms || true
+          kitchen test "$INSTANCE"
